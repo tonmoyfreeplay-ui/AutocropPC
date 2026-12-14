@@ -1,0 +1,45 @@
+name: Build EXE
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip project
+        shell: pwsh
+        run: Expand-Archive -Path AutoCropPC.zip -DestinationPath src
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install packages
+        working-directory: src
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Make icon
+        working-directory: src
+        run: python make_icon.py
+      - name: Self test (source)
+        working-directory: src
+        run: |
+          python app.py --selftest selftest_src.txt
+          Get-Content selftest_src.txt
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Build exe
+        working-directory: src
+        run: pyinstaller --noconfirm --clean --windowed --name AutoCrop --icon icon.ico --add-data "icon.ico;." --collect-all mediapipe --collect-all tkinterdnd2 app.py
+      - name: Self test (exe)
+        working-directory: src
+        run: |
+          Start-Process -FilePath "dist\AutoCrop\AutoCrop.exe" -ArgumentList "--selftest","selftest_exe.txt" -Wait
+          Get-Content selftest_exe.txt
+          if (-not (Select-String -Path selftest_exe.txt -Pattern "SELFTEST PASSED" -Quiet)) { exit 1 }
+      - name: Zip
+        run: Compress-Archive -Path src\dist\AutoCrop -DestinationPath AutoCrop-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AutoCrop-Windows
+          path: AutoCrop-Windows.zip
